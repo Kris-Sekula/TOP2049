@@ -33,7 +33,7 @@ Programmer: TOP2049-compatible unit, firmware string `top2049 ver1.08`, on Windo
 | Tesla MH74S571 (512 × 4 bipolar PROM) | Read (`-c mh74s571 -e`) | ✅ Reads correctly |
 | Intel 8755 | I/O port unit-test (`-c i8755 -T`) | ✅ Passes; fails with an empty socket |
 | Intel 8755 / 8755A / 8355 | ROM read (`-c i8755 -e`) | Simulator only so far |
-| TI TMS4044 / Intel 2147 (4K × 1 SRAM) | RAM test (`-c tms4044 -T`) | Simulator only so far |
+| TI TMS4044 (4K × 1 SRAM) | RAM test (`-c tms4044 -T`) | ✅ Passes on real chips |
 
 The original EPROM support also works on Windows through the new USB backend.
 
@@ -203,7 +203,7 @@ A failure lists the number of bad cells and the first 12 failing addresses, each
 python toprammer -c tms4044 -T
 ```
 
-Status: tested against a pin-level SRAM model (`tests/tms4044_sim_test.py`) that injects a stuck cell, a cell that can't change from 0 to 1, open A0 and A7 lines, a coupling fault, a leaky cell and an empty socket. Each is reported correctly. Not yet tried on a real chip.
+Status: tested against a pin-level SRAM model (`tests/tms4044_sim_test.py`) that injects a stuck cell, a cell that can't change from 0 to 1, open A0 and A7 lines, a coupling fault, a leaky cell and an empty socket. Each is reported correctly. The test passes on real TMS4044 chips in a TOP2049; the 2147 shares the pinout but hasn't been tried.
 
 ### 6. GUI changes (`toprammer-gui`)
 
