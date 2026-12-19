@@ -35,7 +35,8 @@ Programmer: TOP2049-compatible unit, firmware string `top2049 ver1.08`, on Windo
 | Intel 8755 | I/O port unit-test (`-c i8755 -T`) | ✅ Passes; fails with an empty socket |
 | Intel 8755 / 8755A / 8355 | ROM read (`-c i8755 -e`) | Simulator only so far |
 | TI TMS4044 (4K × 1 SRAM) | RAM test (`-c tms4044 -T`) | ✅ Passes on real chips |
-| PAL12L6 / PAL12L6A | Functional read (`-c pal12l6 -f`) | Simulator only so far |
+| PAL12L6 / PAL12L6A | Functional read (`-c pal12l6 -f`) | ✅ Reads correctly |
+| PAL12L6A → GAL16V8 replacement | `paltool.py gal16v8`, program with `-c gal16v8 -F`, read back as `pal12l6` | ✅ Same behaviour for all 4,096 inputs |
 
 The original EPROM support also works on Windows through the new USB backend.
 
@@ -251,7 +252,9 @@ Status: tested against a simulated PAL12L6 (`tests/pal12l6_sim_test.py`, `tests/
 - a changed term being detected;
 - an unstable read being rejected.
 
-The GAL16V8 encoder matches GALasm's `examples/test16v8.jed` in all 2,130 array and configuration fuses; only the user-signature field, which holds the design name, differs. Not yet tried on a real chip.
+The GAL16V8 encoder matches GALasm's `examples/test16v8.jed` in all 2,130 array and configuration fuses; only the user-signature field, which holds the design name, differs.
+
+On real hardware: a programmed PAL12L6A was read on a TOP2049, converted with `paltool.py gal16v8`, and written to a Lattice GAL16V8 (fuse verify OK). The GAL was then read back as `pal12l6`. It gave identical equations, and `paltool.py compare` reported the same behaviour for all 4,096 input combinations.
 
 ### 6. GUI changes (`toprammer-gui`)
 
