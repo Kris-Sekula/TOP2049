@@ -1946,7 +1946,30 @@ class FuseBufferWidget(BitBufferWidget):
 		desc = self.mainWindow.currentChipDescription
 		return specForChipDescription(desc) if desc else None
 
+	def fileHandler(self):
+		"""Chips whose fuse buffer holds a JEDEC file handled by the chip
+		itself (e.g. pal12l6): shown as text, compared by the handler."""
+		desc = self.mainWindow.currentChipDescription
+		cls = getattr(desc, "chipImplClass", None) if desc else None
+		return getattr(cls, "FUSE_FILE", None)
+
+	def __textMode(self):
+		return self.galSpec() is not None or self.fileHandler() is not None
+
 	def loadImage(self, image):
+		handler = self.fileHandler()
+		if handler is not None:
+			BitBufferWidget.loadImage(self, None)
+			self.bitsAreaScroll.hide()
+			self.galView.show()
+			if not image:
+				self.galImage = None
+				self.galView.setPlainText("No fuse file loaded.\n\n"
+					"Use 'Load buffer' with a JEDEC (.jed) file, or 'Read chip'.")
+				return
+			self.galImage, text = handler.normalize(bytes(image))
+			self.galView.setPlainText(text)
+			return
 		spec = self.galSpec()
 		if spec is None:
 			self.galView.hide()
@@ -1967,12 +1990,12 @@ class FuseBufferWidget(BitBufferWidget):
 		self.galView.setPlainText(fuseMapText(fuses, spec, security))
 
 	def getRawData(self):
-		if self.galSpec() is not None:
+		if self.__textMode():
 			return self.galImage
 		return BitBufferWidget.getRawData(self)
 
 	def setRawData(self, data):
-		if self.galSpec() is None:
+		if not self.__textMode():
 			return BitBufferWidget.setRawData(self, data)
 		if self.isReadOnly():
 			return False
@@ -1982,6 +2005,11 @@ class FuseBufferWidget(BitBufferWidget):
 	def compareImage(self, image):
 		"""GAL: compare fuse maps, not file bytes. Returns None for
 		non-GAL chips (generic byte compare is used then)."""
+		handler = self.fileHandler()
+		if handler is not None:
+			if not self.galImage:
+				return (False, "There is no file in the fuse buffer. Load a JEDEC file first.")
+			return handler.compare(bytes(self.galImage), bytes(image))
 		spec = self.galSpec()
 		if spec is None:
 			return None
@@ -1994,8 +2022,8 @@ class FuseBufferWidget(BitBufferWidget):
 			(len(bad), spec.nrFuses, bad[0]))
 
 	def setDataWithIHexInterpreter(self, interp, readRaw):
-		if self.galSpec() is not None:
-			raise TOPException("GAL fuse maps must be loaded from a JEDEC (.jed) file")
+		if self.__textMode():
+			raise TOPException("This chip's fuse buffer must be loaded from a JEDEC (.jed) file")
 		return self.setRawData(interp.getFusebits(dontInterpretSections = readRaw))
 
 class LockBufferWidget(BitBufferWidget):

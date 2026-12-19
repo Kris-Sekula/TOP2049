@@ -7,8 +7,9 @@ This folder is a copy of [**toprammer**](https://github.com/mbuesch/toprammer) (
 3. **Adds bipolar PROM reading** for the Tesla MH74S571 / 74S571 (512 × 4).
 4. **Adds Intel 8755 / 8755A / 8355 support**: reading the 2 KB ROM, and a unit-test of the two 8-bit I/O ports.
 5. **Adds a RAM test for 4K × 1 static RAMs** (TI TMS4044 / TMS40L44, Intel 2147).
-6. **Improves the GUI:** after a failed verify, the wrong bytes are highlighted, with a pop-up showing chip and buffer values in hex and binary. Also fixes to the fuse tab, Autorun and Load buffer.
-7. **Removes the deprecated `pkg_resources` dependency.**
+6. **Adds PAL12L6 / PAL12L6A reading**, by reading the chip's behaviour, with output as a PAL12L6 JEDEC file or as a GAL16V8 replacement you can program on the TOP2049.
+7. **Improves the GUI:** after a failed verify, the wrong bytes are highlighted, with a pop-up showing chip and buffer values in hex and binary. Also fixes to the fuse tab, Autorun and Load buffer.
+8. **Removes the deprecated `pkg_resources` dependency.**
 
 All the new chip support uses toprammer's existing generic "unitest" FPGA configuration, so no FPGA design changes were needed.
 
@@ -34,6 +35,7 @@ Programmer: TOP2049-compatible unit, firmware string `top2049 ver1.08`, on Windo
 | Intel 8755 | I/O port unit-test (`-c i8755 -T`) | ✅ Passes; fails with an empty socket |
 | Intel 8755 / 8755A / 8355 | ROM read (`-c i8755 -e`) | Simulator only so far |
 | TI TMS4044 (4K × 1 SRAM) | RAM test (`-c tms4044 -T`) | ✅ Passes on real chips |
+| PAL12L6 / PAL12L6A | Functional read (`-c pal12l6 -f`) | Simulator only so far |
 
 The original EPROM support also works on Windows through the new USB backend.
 
@@ -205,6 +207,52 @@ python toprammer -c tms4044 -T
 
 Status: tested against a pin-level SRAM model (`tests/tms4044_sim_test.py`) that injects a stuck cell, a cell that can't change from 0 to 1, open A0 and A7 lines, a coupling fault, a leaky cell and an empty socket. Each is reported correctly. The test passes on real TMS4044 chips in a TOP2049; the 2147 shares the pinout but hasn't been tried.
 
+### 5b. PAL12L6 / PAL12L6A functional read and GAL16V8 replacement (`libtoprammer/chips/pal12l6.py`, `libtoprammer/pal_logic.py`, `paltool.py`)
+
+Chip ID **`pal12l6`** reads PAL12L6 and PAL12L6A bipolar PALs from MMI, National, TI or AMD.
+
+**What the chip is.** It's purely combinational: 12 inputs (pins 1–9, 11, 12, 19) and 6 active-low outputs (pins 13–18). There are no registers, no feedback and no output enables. Each output is the inverse of an OR of AND terms: outputs 13 and 18 have 4 terms, outputs 14–17 have 2. That's 16 terms × 24 fuses = 384 fuses. The fuse layout is the one MAME's `jedutil` uses.
+
+**How it's read.** Because nothing is fed back, the chip's whole behaviour is a table of 4,096 rows. The FPGA drives every combination of the 12 inputs and only samples the 6 outputs. This works whether or not the chip's security fuse is blown, and uses the generic `unitest` FPGA configuration. The chip is read twice, and the two reads must agree.
+
+From that table each output is reduced back to its 2 or 4 AND terms (exact minimisation), and toprammer writes:
+- **a PAL12L6 JEDEC file** (`-f`). It's logically equivalent to the original chip, but the individual fuses may differ, since the same logic can be built from different fuses. The equations are printed and stored as `N` note lines in the file. For example:
+  ```
+  /O13 = I1 * /I2
+  /O16 = I19 + I1
+  ```
+  `I`*n* is input pin *n*, and `/O`*n* means output pin *n* is low when the expression is true.
+- **or a GAL16V8 JEDEC file** (`-f` with `-C gal16v8=1`). This is a pin-compatible GAL16V8 in simple mode: pins 12 and 19 are inputs and pins 13–18 are active-low outputs. Program it with the existing `gal16v8` support. Each output keeps its original 2 or 4 terms, which fits the GAL16V8's 8.
+
+**Writing PAL12L6 chips isn't supported.** Bipolar PAL fuses are blown with high-current pulses that the TOP2049 can't deliver (the same limit as the 74S571). Use a GAL16V8 instead:
+
+```
+python toprammer -c pal12l6 -f original.jed                    :: read the PAL
+python toprammer -c pal12l6 -C gal16v8=1 -f replacement.jed    :: ...or straight to a GAL16V8 file
+python paltool.py gal16v8 original.jed replacement.jed         :: ...or convert a saved PAL file
+python toprammer -c gal16v8 -F replacement.jed                 :: program a GAL16V8
+python toprammer -c pal12l6 -f check.jed                       :: read the GAL back as a PAL12L6
+python paltool.py compare original.jed check.jed               :: same behaviour?
+```
+
+**Checking a chip.** In the GUI, the `pal12l6` fuse tab accepts a PAL12L6 or GAL16V8 JEDEC file and shows its equations. **Verify** compares the chip in the socket with that file by behaviour, across all 4,096 input combinations, so a GAL16V8 replacement can be checked directly against the original PAL file. A mismatch lists which output pins differ and on how many input combinations.
+
+`paltool.py` works without a programmer:
+- `equations FILE.jed` prints the equations of a PAL12L6 or GAL16V8 file;
+- `gal16v8 IN.jed OUT.jed` converts a PAL12L6 file to a GAL16V8 file;
+- `compare A.jed B.jed` compares two files by behaviour.
+
+- **Placement:** pin 1 at ZIF pin 15 (VCC on ZIF 34, GND on ZIF 24), bottom-aligned like the GAL16V8.
+- **Blank chip or empty socket:** if all six outputs stay high for every input combination, toprammer warns that this is either an unprogrammed PAL12L6 or no chip.
+
+Status: tested against a simulated PAL12L6 (`tests/pal12l6_sim_test.py`, `tests/gui_pal_test.py`). The tests cover:
+- reading to a PAL12L6 file and to a GAL16V8 file, both checked by simulation;
+- a GAL16V8 replacement read back and compared against the original;
+- a changed term being detected;
+- an unstable read being rejected.
+
+The GAL16V8 encoder matches GALasm's `examples/test16v8.jed` in all 2,130 array and configuration fuses; only the user-signature field, which holds the design name, differs. Not yet tried on a real chip.
+
 ### 6. GUI changes (`toprammer-gui`)
 
 - **GAL fuse view.** The "fuse bits" tab was built for AVR-style chips: it showed one checkbox per bit and refused any data over 32 bytes, so loading a GAL file failed. With a GAL selected, the tab now shows the fuse map as **address ranges and bit values**:
@@ -341,11 +389,13 @@ python tests/gal_sim_test.py .                 # GAL algorithms vs. pin-level GA
 python tests/prom74s571_sim_test.py .          # 74S571 PROM reader vs. a pin-level PROM model
 python tests/i8755_sim_test.py .               # 8755A ROM reader + I/O port test vs. a pin-level model
 python tests/tms4044_sim_test.py .             # 4K x 1 SRAM test vs. a faulty-RAM model
+python tests/pal12l6_sim_test.py .             # PAL12L6 functional read, GAL16V8 conversion, paltool
 python -I tests/gui_fuse_test.py "%CD%" examples
 python -I tests/gui_autorun_test.py "%CD%"
 python -I tests/gui_loadtarget_test.py "%CD%"
 python -I tests/gui_verify_test.py "%CD%"
 python -I tests/gui_chipselect_test.py "%CD%"
+python -I tests/gui_pal_test.py "%CD%"
 ```
 
 - **`gal_sim_test.py`** drives `gal.py` through a fake TOP2049 into simulated GAL16V8, GAL20V8 and GAL22V10 chips. Each is simulated twice: once as a chip that samples data on the rising clock edge, once on the falling edge.
