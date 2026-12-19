@@ -23,6 +23,7 @@ from .m8cissp import *
 from .microchip16 import *
 from .microchip8 import *
 from .prom74s571 import *
+from .prom74s288 import *
 from .i8755 import *
 from .tms4044 import *
 from .pal12l6 import *

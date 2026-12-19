@@ -4,7 +4,7 @@ This folder is a copy of [**toprammer**](https://github.com/mbuesch/toprammer) (
 
 1. **Makes toprammer work on 64-bit Windows 10/11**, using Microsoft's signed WinUSB driver. There are no kernel drivers to install, no test-signing mode, and no libusb.
 2. **Adds GAL programming**: GAL16V8 (A/B/D), GAL20V8 (A/B) and GAL22V10, from both the command line and the GUI, using standard JEDEC (`.jed`) fuse files.
-3. **Adds bipolar PROM reading** for the Tesla MH74S571 / 74S571 (512 × 4).
+3. **Adds bipolar PROM reading** for the Tesla MH74S571 / 74S571 (512 × 4) and the 74S288 / 82S123 (32 × 8).
 4. **Adds Intel 8755 / 8755A / 8355 support**: reading the 2 KB ROM, and a unit-test of the two 8-bit I/O ports.
 5. **Adds a RAM test for 4K × 1 static RAMs** (TI TMS4044 / TMS40L44, Intel 2147).
 6. **Adds PAL12L6 / PAL12L6A reading**, by reading the chip's behaviour, with output as a PAL12L6 JEDEC file or as a GAL16V8 replacement you can program on the TOP2049.
@@ -32,6 +32,7 @@ Programmer: TOP2049-compatible unit, firmware string `top2049 ver1.08`, on Windo
 | Chip | Function | Result |
 |---|---|---|
 | Tesla MH74S571 (512 × 4 bipolar PROM) | Read (`-c mh74s571 -e`) | ✅ Reads correctly |
+| 74S288 / 82S123 (32 × 8 bipolar PROM) | Read (`-c 74s288 -e`) | Simulator only so far |
 | Intel 8755 | I/O port unit-test (`-c i8755 -T`) | ✅ Passes; fails with an empty socket |
 | Intel 8755 / 8755A / 8355 | ROM read (`-c i8755 -e`) | Simulator only so far |
 | TI TMS4044 (4K × 1 SRAM) | RAM test (`-c tms4044 -T`) | ✅ Passes on real chips |
@@ -150,6 +151,26 @@ Chip ID **`mh74s571`** reads (dumps) 512 × 4 tri-state bipolar PROMs: the Tesla
 - **Read only.** Blowing the fuses needs VCC raised to about 10.5 V at several hundred mA, and each data pin pulled hard to 0 V (up to about 150 mA). The TOP2049 can't do that: its VCC driver stops at 5 V, it has a single switchable ground, and the data pins are only reachable through FPGA logic outputs. Tesla parts also need a different procedure from National parts. Use a dedicated programmer for writing.
 
 Status: reading works on real Tesla MH74S571 chips in a TOP2049. It is also covered by a pin-level 74S571 simulator (`tests/prom74s571_sim_test.py`).
+
+### 4a. Bipolar PROM reading: 74S288 / DM74S288 / 82S123 (`libtoprammer/chips/prom74s288.py`)
+
+Chip ID **`74s288`** reads (dumps) 32 × 8 bipolar PROMs with three-state outputs: the TI SN74S288, National DM74S288 and Signetics 82S123. It uses the same reader as the 74S571, which was generalised so both chips share it. The FPGA drives A0–A4 and /G and never drives the outputs.
+
+- **Image format:** 32 bytes, byte *n* = address *n*, with Q0 as bit 0. A blank PROM reads all 00.
+- **Read check:** the chip is read twice and the reads must agree. The summary shows how many locations are non-zero, how many fuses are blown and a checksum. All FF is flagged as a possible empty socket.
+- **Pinout:**
+
+  | 1–7 Q0–Q6 | 8 GND | 9 Q7 | 10–14 A0–A4 | 15 /G | 16 VCC |
+  |---|---|---|---|---|---|
+
+  Pin 1 goes to ZIF pin 17 (VCC on ZIF 32, GND on ZIF 24), bottom-aligned like the 74S571.
+- **Read only.** Blowing the fuses needs raised voltages and high-current pulses that the TOP2049 can't deliver.
+
+```
+python toprammer -c 74s288 -e dump.bin
+```
+
+Status: tested against a pin-level 74S288 model (`tests/prom74s288_sim_test.py`). Not yet tried on a real chip.
 
 ### 5. Intel 8755 / 8755A / 8355 reading (`libtoprammer/chips/i8755.py`)
 
@@ -390,6 +411,7 @@ These run without a programmer:
 ```
 python tests/gal_sim_test.py .                 # GAL algorithms vs. pin-level GAL simulators
 python tests/prom74s571_sim_test.py .          # 74S571 PROM reader vs. a pin-level PROM model
+python tests/prom74s288_sim_test.py .          # 74S288 / 82S123 PROM reader vs. a pin-level PROM model
 python tests/i8755_sim_test.py .               # 8755A ROM reader + I/O port test vs. a pin-level model
 python tests/tms4044_sim_test.py .             # 4K x 1 SRAM test vs. a faulty-RAM model
 python tests/pal12l6_sim_test.py .             # PAL12L6 functional read, GAL16V8 conversion, paltool

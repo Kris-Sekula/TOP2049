@@ -40,6 +40,13 @@ SIZE = 512
 
 
 class Chip_PROM74S571(Chip):
+	"""Generic read-only bipolar PROM reader. Subclasses (e.g. the 74S288)
+	override the pin and size attributes below."""
+	PIN_A = PIN_A
+	PIN_D = PIN_D
+	PIN_CE = PIN_CE
+	SIZE = SIZE
+	BITS = 4
 
 	def __init__(self):
 		Chip.__init__(self,
@@ -55,7 +62,7 @@ class Chip_PROM74S571(Chip):
 		return self.generator.getZifPinForPackagePin(pin)
 
 	def _addrPins(self):
-		a = list(PIN_A)
+		a = list(self.PIN_A)
 		if self._opt("swap_a0_a2", False):
 			a[0], a[2] = a[2], a[0]
 		return a
@@ -87,24 +94,24 @@ class Chip_PROM74S571(Chip):
 		# The FPGA drives addresses and /CE only - never the data outputs.
 		self.outState = 0
 		outEn = 0
-		for p in self.addrPins + [PIN_CE]:
+		for p in self.addrPins + [self.PIN_CE]:
 			outEn |= 1 << (self._zif(p) - 1)
 		for i in range(6):
 			self.top.cmdFPGAWrite(0x60 + i, 0)
-		self._set({ PIN_CE: 1 })			# outputs disabled while powering up
+		self._set({ self.PIN_CE: 1 })			# outputs disabled while powering up
 		self._writeOutEn(outEn)
 		self.applyGND(True)
 		self.applyVCC(True)
 		self.top.hostDelay(0.05)
-		self._set({ PIN_CE: 0 })			# enable outputs, keep enabled
+		self._set({ self.PIN_CE: 0 })			# enable outputs, keep enabled
 		self.top.cmdDelay(0.0001)
-		zd = [ self._zif(p) for p in PIN_D ]
+		zd = [ self._zif(p) for p in self.PIN_D ]
 		regs = sorted({ 0x60 + (z - 1) // 8 for z in zd })
 		self.dataRegs = regs
 		self.dataMap = [ (regs.index(0x60 + (z - 1) // 8), (z - 1) % 8) for z in zd ]
 
 	def _powerOff(self):
-		self._set({ PIN_CE: 1 })
+		self._set({ self.PIN_CE: 1 })
 		self.applyVCC(False)
 		self.applyGND(False)
 		self._writeOutEn(0)
@@ -124,6 +131,7 @@ class Chip_PROM74S571(Chip):
 	def _readAll(self, label):
 		nRegs = len(self.dataRegs)
 		perChunk = self.top.getBufferRegSize() // nRegs
+		SIZE = self.SIZE
 		image = []
 		self.progressMeterInit(label, SIZE)
 		addr = 0
@@ -151,21 +159,22 @@ class Chip_PROM74S571(Chip):
 			second = self._readAll("Re-reading PROM")
 		finally:
 			self._powerOff()
+		SIZE, full = self.SIZE, (1 << self.BITS) - 1
 		diff = [ a for a in range(SIZE) if first[a] != second[a] ]
 		if diff:
 			self.throwError("Two reads differ at %d address(es), first 0x%03X "
-				"(%X vs %X). Check the chip's seating and orientation." %
+				"(%02X vs %02X). Check the chip's seating and orientation." %
 				(len(diff), diff[0], first[diff[0]], second[diff[0]]))
 		used = sum(1 for v in first if v)
 		ones = sum(bin(v).count("1") for v in first)
 		if used == 0:
-			self.printInfo("PROM is blank (all 512 locations read 0)")
-		elif all(v == 0xF for v in first):
-			self.printWarning("All locations read F - is a chip inserted? "
-				"(a programmed PROM rarely reads all F)")
+			self.printInfo("PROM is blank (all %d locations read 0)" % SIZE)
+		elif all(v == full for v in first):
+			self.printWarning("All locations read %X - is a chip inserted? "
+				"(a programmed PROM rarely reads all ones)" % full)
 		else:
-			self.printInfo("%d of 512 locations non-zero, %d of 2048 fuses blown, "
-				"sum %04X" % (used, ones, sum(first) & 0xFFFF))
+			self.printInfo("%d of %d locations non-zero, %d of %d fuses blown, "
+				"sum %04X" % (used, SIZE, ones, SIZE * self.BITS, sum(first) & 0xFFFF))
 		return bytes(bytearray(first))
 
 
